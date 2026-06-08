@@ -253,3 +253,53 @@ class SystemConfig(db.Model):
         db.session.add(config)
         db.session.commit()
         return config
+
+
+class TrafficMode(db.Model):
+    """Model for tracking traffic mode settings"""
+    __tablename__ = 'traffic_mode'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, unique=True)
+    
+    # Mode settings
+    current_mode = db.Column(db.String(50), default='dataset_simulation')  # 'dataset_simulation' or 'real_time_capture'
+    is_active = db.Column(db.Boolean, default=False)
+    
+    # Dataset mode settings
+    generation_rate = db.Column(db.Integer, default=10)  # packets per second
+    dataset_path = db.Column(db.String(255))
+    
+    # Real-time mode settings
+    network_interface = db.Column(db.String(50))  # Network interface (eth0, wlan0, etc)
+    packet_buffer_size = db.Column(db.Integer, default=1000)
+    
+    # Statistics
+    total_packets = db.Column(db.Integer, default=0)
+    packets_this_session = db.Column(db.Integer, default=0)
+    mode_started_at = db.Column(db.DateTime)
+    
+    # Timestamps
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationship
+    user = db.relationship('User', backref='traffic_mode', uselist=False)
+    
+    def to_dict(self):
+        """Convert to dictionary"""
+        return {
+            'id': self.id,
+            'current_mode': self.current_mode,
+            'is_active': self.is_active,
+            'generation_rate': self.generation_rate,
+            'network_interface': self.network_interface,
+            'total_packets': self.total_packets,
+            'packets_this_session': self.packets_this_session,
+            'mode_started_at': self.mode_started_at.isoformat() if self.mode_started_at else None,
+            'created_at': self.created_at.isoformat(),
+            'updated_at': self.updated_at.isoformat()
+        }
+
+
+import json

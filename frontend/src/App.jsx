@@ -2,8 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthContext } from './context/AuthContext';
 import { authService } from './services/authService';
-import Navbar from './components/Navbar';
-import LoginPage from './pages/LoginPage';
+import Sidebar from './components/Sidebar';
 import DashboardPage from './pages/DashboardPage';
 import AlertsPage from './pages/AlertsPage';
 import LogsPage from './pages/LogsPage';
@@ -15,13 +14,23 @@ function App() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Check if user is already logged in
     if (token) {
       fetchCurrentUser();
     } else {
-      setLoading(false);
+      // Auto-login bypass since login page was removed
+      autoLogin();
     }
   }, [token]);
+
+  const autoLogin = async () => {
+    try {
+      const response = await authService.login('admin', 'admin@123');
+      handleLogin(response);
+    } catch (error) {
+      console.error('Auto-login failed, ensure backend is running and admin user exists:', error);
+      setLoading(false);
+    }
+  };
 
   const fetchCurrentUser = async () => {
     try {
@@ -42,41 +51,35 @@ function App() {
     localStorage.setItem('access_token', userData.access_token);
   };
 
-  const handleLogout = () => {
-    setUser(null);
-    setToken(null);
-    localStorage.removeItem('access_token');
-  };
-
   if (loading) {
     return (
       <div className="loading-container">
         <div className="spinner"></div>
-        <p>Loading...</p>
+        <p>Loading application...</p>
       </div>
     );
   }
 
   return (
-    <AuthContext.Provider value={{ user, token, onLogin: handleLogin, onLogout: handleLogout }}>
+    <AuthContext.Provider value={{ user, token, onLogin: handleLogin }}>
       <Router>
         {token ? (
-          <>
-            <Navbar user={user} onLogout={handleLogout} />
-            <div className="main-container">
+          <div className="app-container">
+            <Sidebar user={user} />
+            <main className="main-content">
               <Routes>
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/alerts" element={<AlertsPage />} />
                 <Route path="/logs" element={<LogsPage />} />
                 <Route path="/" element={<Navigate to="/dashboard" />} />
+                <Route path="*" element={<Navigate to="/dashboard" />} />
               </Routes>
-            </div>
-          </>
+            </main>
+          </div>
         ) : (
-          <Routes>
-            <Route path="/login" element={<LoginPage onLogin={handleLogin} />} />
-            <Route path="*" element={<Navigate to="/login" />} />
-          </Routes>
+          <div className="loading-container">
+            <p>Unable to connect to backend service. Please ensure the backend is running.</p>
+          </div>
         )}
       </Router>
     </AuthContext.Provider>

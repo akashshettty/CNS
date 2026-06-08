@@ -1,29 +1,27 @@
-/* Chart Styles */
-.charts-container {
+.charts-wrapper {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: 1fr 1fr;
   gap: 20px;
 }
 
-.chart-box {
-  background: white;
-  padding: 20px;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+.chart-panel {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
 }
 
-.chart-box h3 {
-  margin: 0 0 15px 0;
-  font-size: 16px;
-  color: #333;
+.chart-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 24px;
 }
 
-.chart-box canvas {
-  max-height: 300px;
-}
-
-@media (max-width: 768px) {
-  .charts-container {
-    grid-template-columns: 1fr;
-  }
+.chart-canvas-container {
+  height: 280px;
+  position: relative;
+  width: 100%;
 }

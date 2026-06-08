@@ -73,9 +73,9 @@ class HybridIDSEngine:
         self.connection_tracker = defaultdict(lambda: {'count': 0, 'start_time': datetime.utcnow()})
         
         # Configuration
-        self.port_scan_threshold = 10  # Unique ports in 60 seconds
-        self.rapid_connection_threshold = 100  # Connections in 60 seconds
-        self.dos_packet_rate_threshold = 1000  # Packets per second
+        self.port_scan_threshold = 50  # Unique ports in 60 seconds
+        self.rapid_connection_threshold = 2000  # Connections in 60 seconds
+        self.dos_packet_rate_threshold = 5000  # Packets per second
     
     def analyze_packet(self, packet_data: Dict) -> Tuple[bool, DetectionResult]:
         """
@@ -146,7 +146,7 @@ class HybridIDSEngine:
         
         # Detect port scan
         ports_attempted = [entry['port'] for entry in self.port_scan_tracker[src_ip]]
-        if PortScanner.detect_port_scan(src_ip, ports_attempted, threshold=10):
+        if PortScanner.detect_port_scan(src_ip, ports_attempted, threshold=self.port_scan_threshold):
             result.is_malicious = True
             result.add_reason(f"Port scan detected: {len(set(ports_attempted))} unique ports attempted")
             result.severity = 'high'
@@ -233,7 +233,7 @@ class HybridIDSEngine:
         
         # Detect DoS pattern (high packet rate)
         packet_rate = conn_info['count'] / max(time_diff, 0.1)
-        if AnomalyDetector.is_high_packet_rate(packet_rate, threshold=100):
+        if AnomalyDetector.is_high_packet_rate(packet_rate, threshold=self.dos_packet_rate_threshold):
             result.is_malicious = True
             result.add_reason(f"Possible DoS: high packet rate ({packet_rate:.1f} pps)")
             result.severity = 'critical'
@@ -245,7 +245,7 @@ class HybridIDSEngine:
             result.severity = 'medium'
         
         # Detect rapid connections
-        if AnomalyDetector.is_rapid_connections(conn_info['count'], threshold=100):
+        if AnomalyDetector.is_rapid_connections(conn_info['count'], threshold=self.rapid_connection_threshold):
             result.add_reason(f"Rapid connections: {conn_info['count']} in {time_diff:.0f}s")
             result.severity = 'high'
         

@@ -1,5 +1,13 @@
 import apiClient from './api';
 
+// Direct axios-style client (used by ModeToggle for /api/traffic/status etc.)
+export const apiService = {
+  get: (url, config) => apiClient.get(url.replace('/api', ''), config),
+  post: (url, data, config) => apiClient.post(url.replace('/api', ''), data, config),
+  put: (url, data, config) => apiClient.put(url.replace('/api', ''), data, config),
+  delete: (url, config) => apiClient.delete(url.replace('/api', ''), config),
+};
+
 export const predictionService = {
   async analyzePacct(packet) {
     try {

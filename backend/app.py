@@ -13,7 +13,7 @@ import json
 from backend.config import config
 from backend.models import db, User
 from backend.database import init_db
-from backend.routes import auth_bp, predict_bp, alert_bp, log_bp, traffic_bp
+from backend.routes import auth_bp, predict_bp, alert_bp, log_bp, traffic_bp, traffic_mode_bp
 from backend.services import get_packet_sniffer, get_ids_engine
 
 # Configure logging
@@ -55,6 +55,7 @@ def create_app(config_name=None):
     app.register_blueprint(alert_bp)
     app.register_blueprint(log_bp)
     app.register_blueprint(traffic_bp)
+    app.register_blueprint(traffic_mode_bp)
     
     # Health check endpoint
     @app.route('/api/health', methods=['GET'])

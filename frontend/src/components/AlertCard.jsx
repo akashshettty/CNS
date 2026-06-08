@@ -1,45 +1,47 @@
 import React from 'react';
 import './AlertCard.css';
 
+const SEVERITY_COLORS = {
+  critical: '#ef4444',
+  high: '#f59e0b',
+  medium: '#eab308',
+  low: '#6366f1',
+};
+
 export default function AlertCard({ alert }) {
-  const getSeverityColor = (severity) => {
-    const colors = {
-      critical: '#ff4444',
-      high: '#ff8800',
-      medium: '#ffbb00',
-      low: '#4488ff'
-    };
-    return colors[severity] || '#999';
-  };
+  const color = SEVERITY_COLORS[alert.severity] || '#64748b';
+  const time = new Date(alert.created_at).toLocaleString();
 
   return (
-    <div className="alert-card" style={{ borderLeft: `4px solid ${getSeverityColor(alert.severity)}` }}>
-      <div className="alert-header">
-        <h4>{alert.alert_type.toUpperCase()}</h4>
-        <span className={`severity-badge ${alert.severity}`}>
-          {alert.severity.toUpperCase()}
-        </span>
-      </div>
-      
-      <p className="alert-description">{alert.description}</p>
-      
-      <div className="alert-details">
-        <span className="detail">
-          <strong>Source:</strong> {alert.prediction?.src_ip}:{alert.prediction?.src_port}
-        </span>
-        <span className="detail">
-          <strong>Destination:</strong> {alert.prediction?.dst_ip}:{alert.prediction?.dst_port}
-        </span>
-      </div>
-      
-      <div className="alert-footer">
-        <span className="timestamp">
-          {new Date(alert.created_at).toLocaleString()}
-        </span>
-        <div className="alert-status">
-          <span className={`status ${alert.status}`}>{alert.status}</span>
+    <div className={`alert-card ${alert.severity}`} style={{ borderLeftColor: color }}>
+      <div className="alert-severity" style={{ background: color }} />
+
+      <div className="alert-content">
+        <div className="alert-title">
+          {alert.alert_type?.toUpperCase()} — {alert.description}
+        </div>
+        <div className="alert-meta">
+          {alert.prediction?.src_ip && (
+            <>
+              {alert.prediction.src_ip}:{alert.prediction.src_port}
+              {' → '}
+              {alert.prediction.dst_ip}:{alert.prediction.dst_port}
+              {' · '}
+            </>
+          )}
+          <span style={{
+            display: 'inline-block',
+            background: alert.status === 'open' ? 'rgba(239,68,68,0.15)' : 'rgba(34,197,94,0.12)',
+            color: alert.status === 'open' ? '#f87171' : '#22c55e',
+            padding: '1px 8px', borderRadius: '99px', fontSize: '0.7rem', fontWeight: 700,
+            textTransform: 'capitalize',
+          }}>
+            {alert.status}
+          </span>
         </div>
       </div>
+
+      <div className="alert-time">{time}</div>
     </div>
   );
 }
