@@ -60,12 +60,6 @@ export default function Dashboard() {
         <h2>Dashboard Overview</h2>
         <div className="header-actions">
           <ModeToggle />
-          <button 
-            className={`capture-btn ${captureActive ? 'active' : ''}`}
-            onClick={toggleCapture}
-          >
-            {captureActive ? '⏹️ Stop Capture' : '▶️ Start Capture'}
-          </button>
         </div>
       </div>
 

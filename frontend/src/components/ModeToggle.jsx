@@ -132,110 +132,112 @@ function ModeToggle() {
       {error   && <div className="alert alert-error">{error}</div>}
       {success && <div className="alert alert-success">{success}</div>}
 
-      {/* Mode Selection */}
-      <div className="mode-selection">
-        <div className="mode-option">
-          <input
-            type="radio"
-            id="dataset-mode"
-            name="traffic-mode"
-            value="dataset_simulation"
-            checked={currentMode === 'dataset_simulation'}
-            onChange={() => switchMode('dataset_simulation')}
-            disabled={loading || isActive}
-          />
-          <label htmlFor="dataset-mode">
-            <span className="mode-icon">📊</span>
-            <div className="mode-info">
-              <span className="mode-title">Dataset Simulation</span>
-              <span className="mode-desc">Generates synthetic attack traffic</span>
-            </div>
-          </label>
-        </div>
-
-        <div className="mode-option">
-          <input
-            type="radio"
-            id="realtime-mode"
-            name="traffic-mode"
-            value="real_time_capture"
-            checked={currentMode === 'real_time_capture'}
-            onChange={() => switchMode('real_time_capture')}
-            disabled={loading || isActive}
-          />
-          <label htmlFor="realtime-mode">
-            <span className="mode-icon">📡</span>
-            <div className="mode-info">
-              <span className="mode-title">Real-Time Capture</span>
-              <span className="mode-desc">Live packets (needs Npcap)</span>
-            </div>
-          </label>
-        </div>
-      </div>
-
-      {/* Controls */}
-      <div className="controls">
-        <button
-          className="btn btn-start"
-          onClick={startTraffic}
-          disabled={loading}
-        >
-          {loading ? '⏳ Working…' : '▶ Generate Traffic'}
-        </button>
-        <button
-          className="btn btn-stop"
-          onClick={stopTraffic}
-          disabled={loading || !isActive}
-        >
-          ⏹ Stop
-        </button>
-      </div>
-
-      {/* Generation Rate — dataset mode */}
-      {currentMode === 'dataset_simulation' && (
-        <div className="rate-control">
-          <label htmlFor="gen-rate">Batch size (packets):</label>
-          <div className="rate-input-group">
+      {/* Main Mode Selection and Controls Row */}
+      <div className="mode-selection-row">
+        <div className="mode-selection">
+          <div className="mode-option">
             <input
-              id="gen-rate"
-              type="number"
-              min="1"
-              max="1000"
-              value={generationRate}
-              onChange={(e) => setGenerationRate(e.target.value)}
-              disabled={loading}
+              type="radio"
+              id="dataset-mode"
+              name="traffic-mode"
+              value="dataset_simulation"
+              checked={currentMode === 'dataset_simulation'}
+              onChange={() => switchMode('dataset_simulation')}
+              disabled={loading || isActive}
             />
-            <button
-              className="btn btn-secondary"
-              onClick={updateGenerationRate}
-              disabled={loading}
-            >
-              Update
-            </button>
+            <label htmlFor="dataset-mode">
+              <span className="mode-icon">📊</span>
+              <div className="mode-info">
+                <span className="mode-title">Dataset Simulation</span>
+                <span className="mode-desc">Synthetic attacks</span>
+              </div>
+            </label>
           </div>
-        </div>
-      )}
 
-      {/* Statistics */}
-      {modeStats && (
-        <div className="stats-panel">
-          <h4>📈 Statistics</h4>
-          <div className="stats-grid">
-            <div className="stat-item">
-              <span className="stat-label">Packets</span>
-              <span className="stat-value">{modeStats.packet_count || 0}</span>
-            </div>
-            <div className="stat-item">
-              <span className="stat-label">Rate</span>
-              <span className="stat-value">{modeStats.packet_rate || 0} pkt/s</span>
-            </div>
-            <div className="stat-item">
-              <span className="stat-label">Uptime</span>
-              <span className="stat-value">{(modeStats.uptime_seconds || 0).toFixed(1)}s</span>
-            </div>
+          <div className="mode-option">
+            <input
+              type="radio"
+              id="realtime-mode"
+              name="traffic-mode"
+              value="real_time_capture"
+              checked={currentMode === 'real_time_capture'}
+              onChange={() => switchMode('real_time_capture')}
+              disabled={loading || isActive}
+            />
+            <label htmlFor="realtime-mode">
+              <span className="mode-icon">📡</span>
+              <div className="mode-info">
+                <span className="mode-title">Live Capture</span>
+                <span className="mode-desc">Network sniff</span>
+              </div>
+            </label>
           </div>
         </div>
-      )}
+
+        <div className="controls">
+          <button
+            className="btn btn-start"
+            onClick={startTraffic}
+            disabled={loading}
+          >
+            {loading ? '⏳...' : '▶ Start'}
+          </button>
+          <button
+            className="btn btn-stop"
+            onClick={stopTraffic}
+            disabled={loading || !isActive}
+          >
+            ⏹ Stop
+          </button>
+        </div>
+      </div>
+
+      {/* Config & Stats Row */}
+      <div className="config-stats-row">
+        {currentMode === 'dataset_simulation' && (
+          <div className="rate-control">
+            <label htmlFor="gen-rate">Batch Size:</label>
+            <div className="rate-input-group">
+              <input
+                id="gen-rate"
+                type="number"
+                min="1"
+                max="1000"
+                value={generationRate}
+                onChange={(e) => setGenerationRate(e.target.value)}
+                disabled={loading}
+              />
+              <button
+                className="btn btn-secondary"
+                onClick={updateGenerationRate}
+                disabled={loading}
+              >
+                Set
+              </button>
+            </div>
+          </div>
+        )}
+
+        {modeStats && (
+          <div className="stats-panel">
+            <h4>Live Stats</h4>
+            <div className="stats-grid">
+              <div className="stat-item">
+                <span className="stat-label">Packets</span>
+                <span className="stat-value">{modeStats.packet_count || 0}</span>
+              </div>
+              <div className="stat-item">
+                <span className="stat-label">Rate</span>
+                <span className="stat-value">{modeStats.packet_rate || 0} p/s</span>
+              </div>
+              <div className="stat-item">
+                <span className="stat-label">Uptime</span>
+                <span className="stat-value">{(modeStats.uptime_seconds || 0).toFixed(1)}s</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
