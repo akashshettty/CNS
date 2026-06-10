@@ -3,12 +3,12 @@ Machine Learning Module
 Handles model loading, feature extraction, and predictions
 """
 import json
-import pickle
 import numpy as np
 from pathlib import Path
 from sklearn.ensemble import RandomForestClassifier
 from typing import Dict, List, Tuple, Any
 import logging
+import joblib
 
 logger = logging.getLogger(__name__)
 
@@ -21,23 +21,30 @@ class MLModel:
         Initialize ML model
         
         Args:
-            model_path: Path to pickled model file
+            model_path: Path to model file
             features_path: Path to feature columns JSON file
         """
         self.model_path = Path(model_path)
         self.features_path = Path(features_path)
         self.model = None
         self.feature_columns = []
+        self.scaler = None
+        self.encoders = None
+        self.label_encoder = None
         self.is_loaded = False
         self._load_model()
     
     def _load_model(self):
         """Load model and feature columns from disk"""
         try:
-            # Load model
+            # Load model paths
+            scaler_path = self.model_path.parent / 'scaler.pkl'
+            encoders_path = self.model_path.parent / 'encoders.pkl'
+            label_encoder_path = self.model_path.parent / 'label_encoder.pkl'
+            
+            # Load model using joblib
             if self.model_path.exists():
-                with open(self.model_path, 'rb') as f:
-                    self.model = pickle.load(f)
+                self.model = joblib.load(self.model_path)
                 logger.info(f"✓ Loaded model from {self.model_path}")
             else:
                 logger.warning(f"Model not found at {self.model_path}, using dummy model")
@@ -47,17 +54,35 @@ class MLModel:
             if self.features_path.exists():
                 with open(self.features_path, 'r') as f:
                     feature_data = json.load(f)
-                    self.feature_columns = feature_data.get('features', [])
+                    if isinstance(feature_data, list):
+                        self.feature_columns = feature_data
+                    else:
+                        self.feature_columns = feature_data.get('features', [])
                 logger.info(f"✓ Loaded {len(self.feature_columns)} feature columns")
             else:
                 logger.warning(f"Features not found at {self.features_path}")
                 self.feature_columns = self._get_default_features()
             
+            # Load scaler, encoders, label_encoder
+            self.scaler = joblib.load(scaler_path) if scaler_path.exists() else None
+            self.encoders = joblib.load(encoders_path) if encoders_path.exists() else None
+            self.label_encoder = joblib.load(label_encoder_path) if label_encoder_path.exists() else None
+            
+            if self.scaler:
+                logger.info(f"✓ Loaded scaler from {scaler_path}")
+            if self.encoders:
+                logger.info(f"✓ Loaded encoders from {encoders_path}")
+            if self.label_encoder:
+                logger.info(f"✓ Loaded label encoder from {label_encoder_path}")
+            
             self.is_loaded = True
         except Exception as e:
-            logger.error(f"Error loading model: {str(e)}")
+            logger.error(f"Error loading model: {str(e)}", exc_info=True)
             self.model = self._create_dummy_model()
             self.feature_columns = self._get_default_features()
+            self.scaler = None
+            self.encoders = None
+            self.label_encoder = None
             self.is_loaded = True
     
     def _create_dummy_model(self) -> RandomForestClassifier:
@@ -70,8 +95,11 @@ class MLModel:
         """
         model = RandomForestClassifier(n_estimators=10, random_state=42)
         
+        # Determine number of features for the dummy model
+        num_features = len(self.feature_columns) if self.feature_columns else len(self._get_default_features())
+        
         # Create dummy training data
-        X_dummy = np.random.randn(100, len(self._get_default_features()))
+        X_dummy = np.random.randn(100, num_features)
         y_dummy = np.random.choice([0, 1], 100)  # 0=BENIGN, 1=MALICIOUS
         
         model.fit(X_dummy, y_dummy)
@@ -96,12 +124,144 @@ class MLModel:
             'bytes_sent', 'bytes_received'
         ]
     
-    def predict(self, features: np.ndarray) -> Tuple[str, float]:
+    def _align_and_preprocess(self, packet_data: Dict[str, Any]) -> np.ndarray:
+        """
+        Extracts, encodes, aligns, and scales features from raw packet data
+        for the 41-feature NSL-KDD model.
+        """
+        # 1. Determine if this is already a full dataset packet or needs extraction
+        # A dataset packet contains keys like 'protocol_type', 'service', 'flag'
+        if 'protocol_type' in packet_data or 'service' in packet_data:
+            raw_features = packet_data.copy()
+        else:
+            # We map Scapy/unified packet features to NSL-KDD features
+            protocol = str(packet_data.get('protocol', 'TCP')).lower()
+            
+            # Map TCP flags to flag strings expected by NSL-KDD (SF, S0, REJ, etc.)
+            flags = str(packet_data.get('flags', 'SF'))
+            flag_str = 'SF'
+            flags_upper = flags.upper()
+            if 'S' in flags_upper and 'A' not in flags_upper and 'F' not in flags_upper:
+                flag_str = 'S0'  # SYN without ACK = connection not established
+            elif 'R' in flags_upper:
+                flag_str = 'REJ'  # RST = rejected
+            elif 'S' in flags_upper and 'A' in flags_upper:
+                flag_str = 'SF'   # SYN+ACK = normal established
+                
+            # Map destination port to service
+            dst_port = int(packet_data.get('dst_port', 0))
+            service_str = 'other'
+            if protocol == 'tcp':
+                if dst_port == 80 or dst_port == 8080:
+                    service_str = 'http'
+                elif dst_port == 443:
+                    service_str = 'http_443'
+                elif dst_port == 21:
+                    service_str = 'ftp'
+                elif dst_port == 20:
+                    service_str = 'ftp_data'
+                elif dst_port == 25:
+                    service_str = 'smtp'
+                elif dst_port == 22:
+                    service_str = 'ssh'
+            elif protocol == 'udp':
+                if dst_port == 53:
+                    service_str = 'domain'
+            elif protocol == 'icmp':
+                service_str = 'ecr_i'
+                
+            # Construct standard 41-feature dictionary
+            raw_features = {
+                "duration": float(packet_data.get('duration', 0)),
+                "protocol_type": protocol,
+                "service": service_str,
+                "flag": flag_str,
+                "src_bytes": float(packet_data.get('packet_size', 0)),
+                "dst_bytes": 0.0,
+                "land": 0.0,
+                "wrong_fragment": 0.0,
+                "urgent": 0.0,
+                "hot": 0.0,
+                "num_failed_logins": 0.0,
+                "logged_in": 0.0,
+                "num_compromised": 0.0,
+                "root_shell": 0.0,
+                "su_attempted": 0.0,
+                "num_root": 0.0,
+                "num_file_creations": 0.0,
+                "num_shells": 0.0,
+                "num_access_files": 0.0,
+                "num_outbound_cmds": 0.0,
+                "is_host_login": 0.0,
+                "is_guest_login": 0.0,
+                "count": float(packet_data.get('packet_rate', 1.0)),
+                "srv_count": 1.0,
+                "serror_rate": 0.0,
+                "srv_serror_rate": 0.0,
+                "rerror_rate": 0.0,
+                "srv_rerror_rate": 0.0,
+                "same_srv_rate": 1.0,
+                "diff_srv_rate": 0.0,
+                "srv_diff_host_rate": 0.0,
+                "dst_host_count": 1.0,
+                "dst_host_srv_count": 1.0,
+                "dst_host_same_srv_rate": 1.0,
+                "dst_host_diff_srv_rate": 0.0,
+                "dst_host_same_src_port_rate": 1.0,
+                "dst_host_srv_diff_host_rate": 0.0,
+                "dst_host_serror_rate": 0.0,
+                "dst_host_srv_serror_rate": 0.0,
+                "dst_host_rerror_rate": 0.0,
+                "dst_host_srv_rerror_rate": 0.0
+            }
+            
+        # 2. Align and encode columns
+        aligned_features = []
+        for col in self.feature_columns:
+            val = raw_features.get(col, 0)
+            
+            # Encode categorical features if encoders are loaded
+            if col in ['protocol_type', 'service', 'flag']:
+                le = self.encoders.get(col) if self.encoders else None
+                if le:
+                    val_str = str(val).strip()
+                    if col == 'protocol_type':
+                        val_str = val_str.lower()
+                    
+                    if val_str in le.classes_:
+                        val = le.transform([val_str])[0]
+                    elif 'unknown' in le.classes_:
+                        val = le.transform(['unknown'])[0]
+                    else:
+                        val = le.transform([le.classes_[0]])[0]
+                else:
+                    val = 0
+            else:
+                try:
+                    val = float(val)
+                except (ValueError, TypeError):
+                    val = 0.0
+            aligned_features.append(val)
+            
+        import pandas as pd
+        aligned_df = pd.DataFrame([dict(zip(self.feature_columns, aligned_features))])
+        
+        # 3. Scale features if scaler is loaded
+        if self.scaler:
+            try:
+                scaled = self.scaler.transform(aligned_df)
+                return scaled
+            except Exception as e:
+                logger.error(f"Scaling error: {str(e)}")
+                return aligned_df.values
+        return aligned_df.values
+    
+    def predict(self, features: Any) -> Tuple[str, float]:
         """
         Make prediction on packet features
         
         Args:
-            features: Feature vector (numpy array)
+            features: Dictionary of raw packet data OR pre-extracted numpy array
             
         Returns:
             Tuple of (prediction_label, confidence_score)
@@ -110,21 +270,44 @@ class MLModel:
             return "BENIGN", 0.5
         
         try:
-            # Ensure correct shape
-            if features.ndim == 1:
-                features = features.reshape(1, -1)
+            # 1. Preprocess if it is a dictionary
+            if isinstance(features, dict):
+                X = self._align_and_preprocess(features)
+            elif isinstance(features, np.ndarray):
+                # Ensure correct shape
+                if features.ndim == 1:
+                    features = features.reshape(1, -1)
+                
+                # Check for feature shape mismatch
+                if features.shape[1] != self.model.n_features_in_:
+                    logger.warning(
+                        f"Numpy array feature size mismatch: expected {self.model.n_features_in_}, "
+                        f"got {features.shape[1]}. Attempting fallback prediction."
+                    )
+                    return "BENIGN", 0.5
+                X = features
+            else:
+                logger.error(f"Unsupported features type: {type(features)}")
+                return "BENIGN", 0.5
             
-            # Predict
-            prediction = self.model.predict(features)[0]
-            probabilities = self.model.predict_proba(features)[0]
+            # 2. Predict
+            prediction = self.model.predict(X)[0]
+            probabilities = self.model.predict_proba(X)[0]
             
             # Get confidence and label
             confidence = max(probabilities)
-            label = "MALICIOUS" if prediction == 1 else "BENIGN"
+            
+            # Decode predictions if label encoder is loaded
+            if self.label_encoder:
+                label_name = self.label_encoder.inverse_transform([prediction])[0]
+                # Label categories: 'Normal', 'DoS', 'Probe', 'R2L', 'U2R'
+                label = "BENIGN" if str(label_name).lower() in ["normal", "benign"] else "MALICIOUS"
+            else:
+                label = "MALICIOUS" if prediction == 1 else "BENIGN"
             
             return label, float(confidence)
         except Exception as e:
-            logger.error(f"Prediction error: {str(e)}")
+            logger.error(f"Prediction error: {str(e)}", exc_info=True)
             return "BENIGN", 0.5
     
     def predict_batch(self, features_batch: np.ndarray) -> List[Tuple[str, float]]:
@@ -148,122 +331,19 @@ class FeatureExtractor:
     """Extracts features from raw packet data"""
     
     @staticmethod
-    def extract_features(packet_data: Dict) -> np.ndarray:
+    def extract_features(packet_data: Dict) -> Dict:
         """
-        Extract ML features from packet data
-        
-        Args:
-            packet_data: Raw packet data dictionary
-            
-        Returns:
-            Feature vector as numpy array
+        Returns the raw packet data dictionary.
+        Alignment and preprocessing will be handled by the MLModel.
         """
-        features = []
-        
-        # Basic packet info
-        features.append(float(packet_data.get('packet_size', 0)))
-        features.append(float(packet_data.get('src_port', 0)))
-        features.append(float(packet_data.get('dst_port', 0)))
-        
-        # Protocol encoding
-        protocol = str(packet_data.get('protocol', 'TCP')).upper()
-        features.append(1.0 if protocol == 'TCP' else 0.0)
-        features.append(1.0 if protocol == 'UDP' else 0.0)
-        features.append(1.0 if protocol == 'ICMP' else 0.0)
-        
-        # Packet rate
-        features.append(float(packet_data.get('packet_rate', 0)))
-        
-        # Packet entropy (measure of randomness)
-        packet_entropy = FeatureExtractor._calculate_entropy(
-            packet_data.get('payload', b'')
-        )
-        features.append(packet_entropy)
-        
-        # IP hashing
-        src_ip_hash = FeatureExtractor._hash_ip(packet_data.get('src_ip', '0.0.0.0'))
-        dst_ip_hash = FeatureExtractor._hash_ip(packet_data.get('dst_ip', '0.0.0.0'))
-        features.append(src_ip_hash)
-        features.append(dst_ip_hash)
-        
-        # TCP flags
-        flags = packet_data.get('flags', '')
-        features.append(1.0 if 'S' in flags else 0.0)  # SYN
-        features.append(1.0 if 'F' in flags else 0.0)  # FIN
-        features.append(1.0 if 'R' in flags else 0.0)  # RST
-        
-        # Connection duration
-        features.append(float(packet_data.get('duration', 0)))
-        features.append(float(packet_data.get('packets_sent', 1)))
-        features.append(float(packet_data.get('packets_received', 1)))
-        features.append(float(packet_data.get('bytes_sent', 0)))
-        features.append(float(packet_data.get('bytes_received', 0)))
-        
-        return np.array(features)
+        return packet_data
     
     @staticmethod
-    def _calculate_entropy(data: bytes) -> float:
+    def extract_features_batch(packets_data: List[Dict]) -> List[Dict]:
         """
-        Calculate Shannon entropy of data
-        
-        Args:
-            data: Byte data
-            
-        Returns:
-            Entropy value (0.0-8.0)
+        Returns raw packets batch directly.
         """
-        if len(data) == 0:
-            return 0.0
-        
-        # Calculate frequency of each byte
-        frequencies = {}
-        for byte in data:
-            frequencies[byte] = frequencies.get(byte, 0) + 1
-        
-        # Calculate entropy
-        entropy = 0.0
-        data_len = len(data)
-        for count in frequencies.values():
-            probability = count / data_len
-            entropy -= probability * (np.log2(probability) if probability > 0 else 0)
-        
-        return entropy
-    
-    @staticmethod
-    def _hash_ip(ip: str) -> float:
-        """
-        Convert IP to normalized float (0.0-1.0)
-        
-        Args:
-            ip: IP address string
-            
-        Returns:
-            Normalized float value
-        """
-        try:
-            parts = [int(p) for p in ip.split('.')]
-            value = sum(p * (256 ** (3 - i)) for i, p in enumerate(parts))
-            return (value % 1000) / 1000.0
-        except:
-            return 0.0
-    
-    @staticmethod
-    def extract_features_batch(packets_data: List[Dict]) -> np.ndarray:
-        """
-        Extract features from batch of packets
-        
-        Args:
-            packets_data: List of packet data dictionaries
-            
-        Returns:
-            Feature matrix (n_samples, n_features)
-        """
-        features_list = []
-        for packet in packets_data:
-            features = FeatureExtractor.extract_features(packet)
-            features_list.append(features)
-        
-        return np.array(features_list)
+        return packets_data
 
 
 # Global model instance

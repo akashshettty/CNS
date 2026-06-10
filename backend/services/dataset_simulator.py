@@ -102,9 +102,16 @@ class DatasetSimulator:
                 'timestamp': datetime.utcnow().isoformat()
             }
             
+            # Copy all other columns from the original dataset row
+            for k, v in row_dict.items():
+                if k not in packet:
+                    packet[k] = v
+            
             # Add label if available
             if 'Label' in row_dict:
                 packet['label'] = str(row_dict['Label']).upper()
+            elif 'label' in row_dict:
+                packet['label'] = str(row_dict['label']).upper()
             
             return packet
         
